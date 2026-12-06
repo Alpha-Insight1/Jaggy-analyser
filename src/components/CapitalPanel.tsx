@@ -20,6 +20,29 @@ const money = (v: number, ccy = "USD") =>
     maximumFractionDigits: 2,
   })}`;
 
+/** Paper `units` → display size. FX uses standard lots (100k units = 1.00 lot). */
+const formatLots = (pair: string, units: number) => {
+  const u = Number(units);
+  if (!Number.isFinite(u) || u <= 0) return "—";
+  const p = pair.toUpperCase();
+  if (p.includes("XAU") || p.startsWith("GOLD")) {
+    // Treat units as oz notional size for display
+    return `${u.toFixed(2)} oz`;
+  }
+  if (
+    ["US30", "SPX500", "NAS100", "GER40", "UK100"].some((x) => p.includes(x)) ||
+    p.includes("BTC") ||
+    p.includes("ETH")
+  ) {
+    return `${u.toFixed(2)} u`;
+  }
+  // Forex: 1 standard lot = 100,000 units of base currency
+  const lots = u / 100_000;
+  if (lots >= 1) return `${lots.toFixed(2)} lot`;
+  if (lots >= 0.01) return `${lots.toFixed(2)} lot`;
+  return `${lots.toFixed(3)} lot`;
+};
+
 export const CapitalPanel = ({ priceMap = {} }: Props) => {
   const { user } = useAuth();
   const {
@@ -209,7 +232,7 @@ export const CapitalPanel = ({ priceMap = {} }: Props) => {
                   <th className="px-3 py-2 text-left">Pair</th>
                   <th className="px-3 py-2 text-left">Side</th>
                   <th className="px-3 py-2 text-right">Entry</th>
-                  <th className="px-3 py-2 text-right">Risked</th>
+                  <th className="px-3 py-2 text-right">Lots</th>
                   <th className="px-3 py-2 text-right">P/L</th>
                 </tr>
               </thead>
@@ -229,8 +252,8 @@ export const CapitalPanel = ({ priceMap = {} }: Props) => {
                         {p.direction}
                       </td>
                       <td className="px-3 py-2 text-right">{p.entry}</td>
-                      <td className="px-3 py-2 text-right text-muted-foreground">
-                        {money(Number(p.risk_amount), account.currency)}
+                      <td className="px-3 py-2 text-right text-muted-foreground" title={`Risked ${money(Number(p.risk_amount), account.currency)}`}>
+                        {formatLots(p.pair, Number(p.units))}
                       </td>
                       <td
                         className={cn(
