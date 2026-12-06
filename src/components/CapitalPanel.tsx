@@ -37,7 +37,7 @@ export const CapitalPanel = ({ priceMap = {} }: Props) => {
   if (!user) {
     return (
       <section className="mt-10">
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-border/60 surface-1 p-8 text-center">
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-border/60 surface-1 p-8 text-center">
           <Wallet className="h-6 w-6 text-gold" />
           <p className="font-medium">Managed paper capital</p>
           <p className="max-w-md text-sm text-muted-foreground">
@@ -59,7 +59,7 @@ export const CapitalPanel = ({ priceMap = {} }: Props) => {
   if (loading || !account) {
     return (
       <section className="mt-10">
-        <div className="rounded-lg border border-border/60 surface-1 p-8 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl border border-border/60 surface-1 p-8 text-center text-sm text-muted-foreground">
           Loading your account…
         </div>
       </section>
@@ -85,7 +85,7 @@ export const CapitalPanel = ({ priceMap = {} }: Props) => {
         </span>
       </div>
 
-      <div className="rounded-lg border border-border/60 surface-1 p-5">
+      <div className="rounded-xl border border-border/60 surface-1 p-5">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Tile label="Equity" value={money(equity, account.currency)} tone={growth >= 0 ? "bull" : "bear"} />
           <Tile label="Cash balance" value={money(Number(account.balance), account.currency)} />
@@ -151,7 +151,7 @@ export const CapitalPanel = ({ priceMap = {} }: Props) => {
               <Button
                 variant="secondary"
                 size="icon"
-                title="Reset account to this deposit"
+                title="Reset balance to this deposit"
                 onClick={async () => {
                   const v = Number(deposit);
                   if (!v || v <= 0) return;
@@ -162,6 +162,28 @@ export const CapitalPanel = ({ priceMap = {} }: Props) => {
                 <RotateCcw className="h-4 w-4" />
               </Button>
             </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2 w-full text-xs"
+              onClick={async () => {
+                const v = Number(deposit);
+                if (!v || v <= 0) {
+                  toast.error("Enter a deposit amount first");
+                  return;
+                }
+                if (!window.confirm(`Clear all paper positions and reset capital to ${money(v, account.currency)}? This starts a fresh trial.`)) {
+                  return;
+                }
+                await resetAccount(v);
+                toast.success("Capital cleared — fresh start", {
+                  description: `Balance set to ${money(v, account.currency)}. All paper positions removed.`,
+                });
+              }}
+            >
+              Clear capital & start over
+            </Button>
           </div>
         </div>
 

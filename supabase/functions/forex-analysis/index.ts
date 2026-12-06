@@ -63,18 +63,48 @@ async function sendTradePush(title: string, body: string, eventId: string): Prom
         },
         body: JSON.stringify({
           to: subscription.token,
+          // High priority so Android delivers while phone is locked / doze
           priority: "high",
+          content_available: true,
           notification: {
             title,
             body,
             icon: "/logo.svg",
             click_action: "/",
+            sound: "default",
+            // Android / Chrome
+            tag: eventId,
           },
           data: {
             title,
             body,
-            event_id: eventId,
+            event_id: String(eventId),
             url: "/",
+            click_action: "/",
+          },
+          android: {
+            priority: "high",
+            notification: {
+              sound: "default",
+              channel_id: "jaggy_trades",
+              priority: "high",
+              default_vibrate_timings: true,
+              visibility: "public",
+              notification_priority: "PRIORITY_MAX",
+              tag: String(eventId),
+            },
+          },
+          webpush: {
+            headers: { Urgency: "high" },
+            notification: {
+              title,
+              body,
+              icon: "/logo.svg",
+              badge: "/logo.svg",
+              requireInteraction: true,
+              tag: String(eventId),
+            },
+            fcm_options: { link: "/" },
           },
         }),
       });
@@ -230,50 +260,34 @@ interface DevelopingSetup {
   } | null;
 }
 
-// 28 FX pairs + major indices + BTC. Free Yahoo Finance symbols.
+// Core list — removed: GBP/CHF,GBP/AUD,GBP/JPY,NAS100,AUD/NZD,AUD/CHF,AUD/JPY,EUR/GBP,NZD/JPY,AUD/CAD
 const PAIRS: { pair: string; yfSymbol: string }[] = [
-  // Indices & Crypto (institutional flow proxies)
-  { pair: "GER40",   yfSymbol: "^GDAXI" },  // Germany 40 / DAX cash index (not CFD quote)
-  { pair: "SPX500",  yfSymbol: "^GSPC" },
-  { pair: "US30",    yfSymbol: "^DJI" },
-  { pair: "NAS100",  yfSymbol: "^NDX" },
-  { pair: "UK100",   yfSymbol: "^FTSE" },
-  { pair: "JPN225",  yfSymbol: "^N225" },
-  { pair: "XAU/USD", yfSymbol: "GC=F" },  // Gold (futures for reliable LTF data)
-  { pair: "BTC/USD", yfSymbol: "BTC-USD" },
   // Majors
   { pair: "EUR/USD", yfSymbol: "EURUSD=X" },
   { pair: "GBP/USD", yfSymbol: "GBPUSD=X" },
-  { pair: "USD/JPY", yfSymbol: "JPY=X" },
-  { pair: "USD/CHF", yfSymbol: "CHF=X" },
+  { pair: "USD/JPY", yfSymbol: "USDJPY=X" },
+  { pair: "USD/CHF", yfSymbol: "USDCHF=X" },
   { pair: "AUD/USD", yfSymbol: "AUDUSD=X" },
-  { pair: "USD/CAD", yfSymbol: "CAD=X" },
   { pair: "NZD/USD", yfSymbol: "NZDUSD=X" },
-  // EUR crosses
-  { pair: "EUR/GBP", yfSymbol: "EURGBP=X" },
+  { pair: "USD/CAD", yfSymbol: "CAD=X" },
+  // EUR crosses (no EUR/GBP)
   { pair: "EUR/JPY", yfSymbol: "EURJPY=X" },
   { pair: "EUR/CHF", yfSymbol: "EURCHF=X" },
   { pair: "EUR/AUD", yfSymbol: "EURAUD=X" },
   { pair: "EUR/CAD", yfSymbol: "EURCAD=X" },
   { pair: "EUR/NZD", yfSymbol: "EURNZD=X" },
-  // GBP crosses
-  { pair: "GBP/JPY", yfSymbol: "GBPJPY=X" },
-  { pair: "GBP/CHF", yfSymbol: "GBPCHF=X" },
-  { pair: "GBP/AUD", yfSymbol: "GBPAUD=X" },
-  { pair: "GBP/CAD", yfSymbol: "GBPCAD=X" },
-  { pair: "GBP/NZD", yfSymbol: "GBPNZD=X" },
-  // JPY crosses
-  { pair: "AUD/JPY", yfSymbol: "AUDJPY=X" },
+  // Other crosses
   { pair: "CAD/JPY", yfSymbol: "CADJPY=X" },
   { pair: "CHF/JPY", yfSymbol: "CHFJPY=X" },
-  { pair: "NZD/JPY", yfSymbol: "NZDJPY=X" },
-  // Other crosses
-  { pair: "AUD/CAD", yfSymbol: "AUDCAD=X" },
-  { pair: "AUD/CHF", yfSymbol: "AUDCHF=X" },
-  { pair: "AUD/NZD", yfSymbol: "AUDNZD=X" },
   { pair: "CAD/CHF", yfSymbol: "CADCHF=X" },
   { pair: "NZD/CAD", yfSymbol: "NZDCAD=X" },
   { pair: "NZD/CHF", yfSymbol: "NZDCHF=X" },
+  // Gold + indices (no NAS100)
+  { pair: "XAU/USD", yfSymbol: "GC=F" },
+  { pair: "SPX500", yfSymbol: "^GSPC" },
+  { pair: "US30", yfSymbol: "^DJI" },
+  { pair: "GER40", yfSymbol: "^GDAXI" },
+  { pair: "BTC/USD", yfSymbol: "BTC-USD" },
 ];
 
 // Asset-class helpers: FX uses pips; indices/crypto use points/dollars.
@@ -489,124 +503,6 @@ function isFreshOB(candles: Candle[], ob: OrderBlock): boolean {
 // Find STACKED order blocks: 2+ fresh OBs in trend direction, separated by ≤2.5×ATR.
 // This is the exact pattern in your screenshot (Bu-OB at 1.205 + Bu-OB at 1.195).
 // Stacked OBs = layered demand/supply, dramatically higher reversal probability.
-
-// ---------- DAX / Thissdax swing levels (DISPLAY only — live entry stays LTF) ----------
-interface DaxSwing {
-  origin: number;
-  extreme: number;
-  equilibrium: number;
-  entryTop: number;
-  entryBottom: number;
-  structural: number;
-  inValueArea: boolean;
-}
-
-function buildDaxSwingLevels(
-  candles: Candle[],
-  swings: Swing[],
-  direction: "BUY" | "SELL",
-  currentPrice: number,
-  atrVal: number,
-): DaxSwing | null {
-  if (candles.length < 20 || swings.length < 4) return null;
-  const highs = swings.filter((s) => s.type === "high");
-  const lows = swings.filter((s) => s.type === "low");
-  if (highs.length < 2 || lows.length < 2) return null;
-
-  if (direction === "BUY") {
-    const hl = lows[lows.length - 1];
-    const prevHl = lows[lows.length - 2];
-    const hh = highs[highs.length - 1];
-    const origin = hl.price >= prevHl.price ? hl.price : prevHl.price;
-    const extreme = Math.max(hh.price, candles[candles.length - 1].high);
-    if (extreme <= origin) return null;
-    const equilibrium = origin + (extreme - origin) * 0.5;
-    return {
-      origin,
-      extreme,
-      equilibrium,
-      entryTop: equilibrium,
-      entryBottom: origin,
-      structural: origin,
-      inValueArea: currentPrice <= equilibrium + atrVal * 0.15,
-    };
-  }
-
-  const lh = highs[highs.length - 1];
-  const prevLh = highs[highs.length - 2];
-  const ll = lows[lows.length - 1];
-  const origin = lh.price <= prevLh.price ? lh.price : prevLh.price;
-  const extreme = Math.min(ll.price, candles[candles.length - 1].low);
-  if (origin <= extreme) return null;
-  const equilibrium = extreme + (origin - extreme) * 0.5;
-  return {
-    origin,
-    extreme,
-    equilibrium,
-    entryTop: origin,
-    entryBottom: equilibrium,
-    structural: origin,
-    inValueArea: currentPrice >= equilibrium - atrVal * 0.15,
-  };
-}
-
-/** Always produce swing entry/stop for cards using DAX rules. Book still uses LTF. */
-function daxSwingPlan(
-  pair: string,
-  direction: "BUY" | "SELL",
-  structureCandles: Candle[],
-  atrVal: number,
-  currentPrice: number,
-  ltfEntry: number,
-  strongZonePrice: number,
-): { swingEntry: number; swingStopLoss: number; swingRiskPips: number; note: string } {
-  const decimals = priceDecimals(pair);
-  const p = pip(pair);
-  const swings = findSwings(structureCandles, 2);
-  const dax = buildDaxSwingLevels(structureCandles, swings, direction, currentPrice, atrVal);
-  const slBuffer = Math.max(atrVal * 1.15, p * 10);
-
-  let candidate: number;
-  let note: string;
-  if (dax) {
-    const zoneMid = (dax.entryTop + dax.entryBottom) / 2;
-    candidate = zoneMid;
-    if (
-      strongZonePrice >= Math.min(dax.entryTop, dax.entryBottom) - atrVal * 0.2 &&
-      strongZonePrice <= Math.max(dax.entryTop, dax.entryBottom) + atrVal * 0.2
-    ) {
-      candidate = strongZonePrice;
-      note = "DAX swing · daily zone inside Fib value area";
-    } else {
-      if (dax.inValueArea) candidate = (zoneMid + dax.structural) / 2;
-      note = "DAX swing · Fib discount/premium + structure origin";
-    }
-    if (direction === "BUY" && candidate > ltfEntry) {
-      candidate = Math.min(candidate, dax.structural, zoneMid);
-    }
-    if (direction === "SELL" && candidate < ltfEntry) {
-      candidate = Math.max(candidate, dax.structural, zoneMid);
-    }
-  } else {
-    candidate =
-      direction === "BUY" ? ltfEntry - atrVal * 0.9 : ltfEntry + atrVal * 0.9;
-    if (direction === "BUY" && strongZonePrice < ltfEntry) candidate = strongZonePrice;
-    if (direction === "SELL" && strongZonePrice > ltfEntry) candidate = strongZonePrice;
-    note = "DAX swing · structural fallback";
-  }
-
-  const swingStop =
-    direction === "BUY" ? candidate - slBuffer : candidate + slBuffer;
-  const risk = Math.abs(candidate - swingStop) || atrVal;
-  return {
-    swingEntry: Number(candidate.toFixed(decimals)),
-    swingStopLoss: Number(swingStop.toFixed(decimals)),
-    swingRiskPips: Math.round(toPips(pair, risk)),
-    note,
-  };
-}
-
-
 function findStackedOBs(
   candles: Candle[],
   direction: "Bullish" | "Bearish",
@@ -1099,7 +995,7 @@ function priceBand(pair: string): { min: number; max: number } | null {
   if (pair === "NAS100") return { min: 5000, max: 40000 };
   if (pair === "SPX500") return { min: 1500, max: 10000 };
   if (pair === "UK100") return { min: 4000, max: 15000 };
-  if (pair === "JPN225") return { min: 10000, max: 120000 }; // Nikkei often 30k–60k+
+  if (pair === "JPN225") return { min: 10000, max: 60000 };
   // FX majors / crosses
   if (pair.includes("JPY")) return { min: 50, max: 300 };
   if (pair.includes("/")) return { min: 0.2, max: 5 };
@@ -1143,7 +1039,7 @@ const TWELVE_SYMBOL: Record<string, string> = {
   "GER40": "DAX",
   "NAS100": "IXIC",
   "UK100": "UKX",
-  "JPN225": "N225",
+  "JPN225": "NI225",
 };
 
 function isTwelveEligible(pair: string): boolean {
@@ -1799,31 +1695,37 @@ async function analyzePairFromCandles(
           : dir === "BUY" ? pEntry + risk * 5 : pEntry - risk * 5;
         const riskPips = toPips(pair, risk);
 
-        // ---- DAX swing (display) · LTF plan.entry stays the live trigger ----
-        let swingEntry: number;
-        let swingStopLoss: number;
-        let swingRiskPips: number;
-        {
-          const zonePx =
-            zoneReaction?.z.price ??
-            dHtfZones
-              .filter((z) =>
-                dir === "BUY" ? z.type === "support" : z.type === "resistance",
-              )
-              .sort((a, b) => Math.abs(a.price - pEntry!) - Math.abs(b.price - pEntry!))[0]?.price ??
-            pEntry!;
-          const plan = daxSwingPlan(
-            pair,
-            dir,
-            ltfTail,
-            atrVal,
-            currentPrice,
-            pEntry!,
-            zonePx,
-          );
-          swingEntry = plan.swingEntry;
-          swingStopLoss = plan.swingStopLoss;
-          swingRiskPips = plan.swingRiskPips;
+        // ---- Deeper SWING entry tier ----
+        // Use the daily HTF zone (support for BUY / resistance for SELL) as a
+        // discount/premium fill. Falls back to nearest opposing HTF zone if no
+        // current reaction was tagged. Only emitted when meaningfully deeper
+        // than the LTF entry (>= 0.5×ATR away) so we don't duplicate it.
+        let swingEntry: number | undefined;
+        let swingStopLoss: number | undefined;
+        let swingRiskPips: number | undefined;
+        const dailyZone =
+          zoneReaction?.z ??
+          dHtfZones
+            .filter((z) =>
+              dir === "BUY"
+                ? z.type === "support" && z.price < pEntry!
+                : z.type === "resistance" && z.price > pEntry!,
+            )
+            .sort((a, b) => Math.abs(a.price - pEntry!) - Math.abs(b.price - pEntry!))[0];
+        if (dailyZone) {
+          const candidate = dailyZone.price;
+          const gap = Math.abs(candidate - pEntry);
+          const inDirection = dir === "BUY" ? candidate < pEntry : candidate > pEntry;
+          if (inDirection && gap >= atrVal * 0.5) {
+            const slBuffer = Math.max(atrVal * 1.2, p * 8);
+            const sSL = dir === "BUY" ? candidate - slBuffer : candidate + slBuffer;
+            const sRisk = Math.abs(candidate - sSL);
+            if (sRisk > 0) {
+              swingEntry = Number(candidate.toFixed(decimals));
+              swingStopLoss = Number(sSL.toFixed(decimals));
+              swingRiskPips = Math.round(toPips(pair, sRisk));
+            }
+          }
         }
 
         plan = {
@@ -1832,9 +1734,9 @@ async function analyzePairFromCandles(
           takeProfit: Number(tp1.toFixed(decimals)),
           takeProfit2: Number(tp2.toFixed(decimals)),
           riskPips: Math.round(riskPips),
-          swingEntry,
-          swingStopLoss,
-          swingRiskPips,
+          ...(swingEntry != null
+            ? { swingEntry, swingStopLoss, swingRiskPips }
+            : {}),
         };
       }
     }
@@ -2326,25 +2228,27 @@ async function analyzePairFromCandles(
 
   const decimals = priceDecimals(pair);
 
-  // ---- DAX swing (DISPLAY only) · book still uses LTF `entry` ----
-  let swingEntry: number;
-  let swingStopLoss: number;
-  let swingRiskPips: number;
+  // ---- Deeper SWING entry tier ----
+  // Mirror the developing-setup logic: the daily HTF zone (strongZone) is the
+  // true discount/premium fill. Only attach when it's meaningfully deeper than
+  // the LTF entry (>= 0.5×ATR away in the trade direction).
+  let swingEntry: number | undefined;
+  let swingStopLoss: number | undefined;
+  let swingRiskPips: number | undefined;
   {
-    const plan = daxSwingPlan(
-      pair,
-      direction,
-      ltfTail,
-      atrVal,
-      currentPrice,
-      entry,
-      strongZone.price,
-    );
-    swingEntry = plan.swingEntry;
-    swingStopLoss = plan.swingStopLoss;
-    swingRiskPips = plan.swingRiskPips;
-    confluences.push(`DAX swing @ ${swingEntry} · ${plan.note}`);
-    confluences.push(`Live trigger: LTF @ ${Number(entry.toFixed(decimals))} (book entry)`);
+    const candidate = strongZone.price;
+    const inDirection = direction === "BUY" ? candidate < entry : candidate > entry;
+    const gap = Math.abs(candidate - entry);
+    if (inDirection && gap >= atrVal * 0.5) {
+      const slBuffer = Math.max(atrVal * 1.2, p * 8);
+      const sSL = direction === "BUY" ? candidate - slBuffer : candidate + slBuffer;
+      const sRisk = Math.abs(candidate - sSL);
+      if (sRisk > 0) {
+        swingEntry = Number(candidate.toFixed(decimals));
+        swingStopLoss = Number(sSL.toFixed(decimals));
+        swingRiskPips = Math.round(toPips(pair, sRisk));
+      }
+    }
   }
 
   // ---- Split-entry smoothing (50/50 LTF + swing) ----
@@ -2406,9 +2310,7 @@ async function analyzePairFromCandles(
       currentPrice: Number(currentPrice.toFixed(decimals)),
       timestamp: new Date(lastCandle.time * 1000).toISOString(),
       htf_bias,
-      swingEntry,
-      swingStopLoss,
-      swingRiskPips,
+      ...(swingEntry != null ? { swingEntry, swingStopLoss, swingRiskPips } : {}),
       ...(splitEntry ? { splitEntry } : {}),
       ltfConfirmed: confidence >= 90 ? true : ltfConfirmed,
       awaitingLtfConfirmation: confidence >= 90 ? false : !ltfConfirmed,
@@ -2478,12 +2380,7 @@ async function analyzeGoldScalp(
   const currentPrice = last.close;
 
   // Prefer entry on retest of the 5M OB created by the break
-  // findAllOrderBlocks expects Bullish|Bearish direction (not BUY/SELL)
-  const mObs = findAllOrderBlocks(
-    mTail,
-    direction === "BUY" ? "Bullish" : "Bearish",
-    80,
-  ).filter((o) =>
+  const mObs = findOrderBlocks(mTail, mSwings).filter((o) =>
     direction === "BUY" ? o.type === "bullish" : o.type === "bearish",
   );
   const recentOb = mObs.length ? mObs[mObs.length - 1] : null;
@@ -2572,22 +2469,6 @@ async function analyzeGoldScalp(
     setupGrade: bosOk ? "A+" : "B",
     structureTimeframe: "1H",
     entryTimeframe: "5M",
-    ...(() => {
-      const plan = daxSwingPlan(
-        pair,
-        direction,
-        hourly.slice(-120),
-        atrVal * 3, // scale 5M atr up for swing display
-        currentPrice,
-        entry,
-        entry,
-      );
-      return {
-        swingEntry: plan.swingEntry,
-        swingStopLoss: plan.swingStopLoss,
-        swingRiskPips: plan.swingRiskPips,
-      };
-    })(),
   };
 }
 
@@ -2640,16 +2521,6 @@ async function resolveOpenTrades(
     // Best price seen in the trade direction (for MFE / peak R)
     let peakPrice = entryPrice;
 
-    // LTF limit fill: only manage SL/TP after price trades through entry
-    let fillIdx = -1;
-    for (let i = 0; i < future.length; i++) {
-      const c = future[i];
-      if (isBuy && c.low <= entryPrice) { fillIdx = i; break; }
-      if (!isBuy && c.high >= entryPrice) { fillIdx = i; break; }
-    }
-    if (fillIdx < 0) continue; // still waiting for LTF limit
-    const afterFill = future.slice(fillIdx);
-
     let oneR = Math.abs(entryPrice - originalSL);
     // Reject microscopic stops (bad tick / bad SL) that produce 1000R+ glitches
     const minRisk = Math.max(entryPrice * 0.00015, isIndex(pair) || isGold(pair) || isCrypto(pair) ? 5 : 0);
@@ -2664,7 +2535,7 @@ async function resolveOpenTrades(
       return Math.max(-2, Math.min(12, r));
     };
 
-    for (const c of afterFill) {
+    for (const c of future) {
       // Skip candles before TP1 already recorded
       if (tp1HitAt && c.time <= tp1HitAt) continue;
 
@@ -2851,18 +2722,28 @@ async function resolveOpenTrades(
 
 
 // ---- F: Correlation groups + frequency caps ----
+/** One open trade max per group — quality over stacking correlated risk. */
 function correlationGroup(pair: string): string {
-  const p = pair.toUpperCase().replace("/", "");
+  const raw = pair.toUpperCase().replace(/\s/g, "");
+  const p = raw.includes("/") ? raw : raw;
+  // Metals / indices / crypto first
   if (p.includes("XAU") || p.startsWith("GOLD")) return "GOLD";
-  if (["SPX500", "US30", "NAS100", "SPX"].some((x) => p.includes(x))) return "US_INDEX";
-  if (["GER40", "UK100", "EU50"].some((x) => p.includes(x))) return "EU_INDEX";
-  if (p.includes("JPN") || p.includes("JP225")) return "JP_INDEX";
-  if (p.startsWith("EUR") || p.endsWith("EUR")) return "EUR";
-  if (p.startsWith("GBP") || p.endsWith("GBP")) return "GBP";
-  if (p.includes("JPY")) return "JPY";
-  if (p.startsWith("AUD") || p.startsWith("NZD")) return "AUDNZD";
-  if (p.startsWith("USD") || p.endsWith("USD")) return "USD_CROSS";
-  return p;
+  if (["SPX500", "US30", "NAS100", "^GSPC", "^DJI", "^IXIC"].some((x) => p.includes(x.replace("^", ""))) ||
+      ["SPX500", "US30", "NAS100"].includes(pair))
+    return "US_INDEX";
+  if (["GER40", "UK100", "EU50"].includes(pair) || p.includes("GDAXI")) return "EU_INDEX";
+  if (p.includes("BTC") || p.includes("ETH")) return "CRYPTO";
+  // USD majors — highly correlated (same USD bet)
+  if (["EUR/USD", "GBP/USD", "AUD/USD", "NZD/USD"].includes(pair)) return "USD_MAJORS";
+  // USD as base — often inverse to majors but still USD-theme; keep separate bucket
+  if (["USD/JPY", "USD/CHF", "USD/CAD"].includes(pair)) return "USD_BASE";
+  // EUR crosses (shared EUR risk)
+  if (pair.startsWith("EUR/")) return "EUR_CROSS";
+  // JPY crosses (risk-on/off)
+  if (pair.endsWith("/JPY") || pair.includes("JPY")) return "JPY_CROSS";
+  // AUD/NZD block
+  if (pair.startsWith("AUD/") || pair.startsWith("NZD/") || pair.startsWith("CAD/")) return "COMMODITY_CROSS";
+  return pair;
 }
 
 // Save a freshly detected signal to the trade book (idempotent on pair+timestamp).
@@ -2974,48 +2855,87 @@ async function saveSignalToBook(s: Signal): Promise<void> {
     return;
   }
 
-  // F: Max 2 open trades in same correlation group
+  // F: Quality mode — max 1 open trade per correlation group (no stacked related risk)
   const group = correlationGroup(s.pair);
   const { data: allOpen } = await db
     .from("trades")
     .select("id, pair")
     .eq("status", "open")
     .limit(50);
-  if (allOpen) {
+  if (allOpen && allOpen.length > 0) {
     const sameGroup = allOpen.filter((t) => correlationGroup(t.pair) === group);
-    if (sameGroup.length >= 2) {
-      console.warn(`Skip ${s.pair}: correlation cap (${group} already has ${sameGroup.length} open)`);
+    if (sameGroup.length >= 1) {
+      console.warn(
+        `Skip ${s.pair}: correlation block — ${group} already open (${sameGroup.map((t) => t.pair).join(", ")}). Quality: one trade per theme.`,
+      );
       return;
     }
   }
 
-  // Book LTF trades for monitoring: A+ always; B when confidence ≥ 70
+  // B: Only auto-book A+ setups (B-grade stays on developing feed only)
   const grade = (s as Signal & { setupGrade?: string }).setupGrade ?? "A+";
-  const conf = Number(s.confidence) || 0;
-  if (grade !== "A+" && conf < 70) {
-    console.warn(`Skip book ${s.pair}: grade ${grade} conf ${conf} (need A+ or ≥70%)`);
+  if (grade !== "A+") {
+    console.warn(`Skip book ${s.pair}: setup grade ${grade} (developing only)`);
     return;
   }
 
-  const bookConfluences = [
-    `LTF entry trigger · ${s.entryTimeframe ?? "15M/5M"}`,
-    ...(Array.isArray(s.confluences) ? s.confluences : []),
-  ];
+  // ---- Market fill at live price (user decides Skip if too late) ----
+  // Plan entry stays on the signal card; the book uses scan price so P/L is honest.
+  // We do NOT auto-reject "stale" trades — user taps Skip in Trade Book.
+  const isBuy = s.direction === "BUY";
+  const planEntry = s.entry;
+  const planSL = s.stopLoss;
+  const planRisk = Math.abs(planEntry - planSL);
+  const live = Number(s.currentPrice);
+  const decimals = priceDecimals(s.pair);
+
+  let fillEntry = planEntry;
+  let fillSL = planSL;
+  let fillRisk = planRisk;
+  let fillNote = `Plan entry @ ${planEntry}`;
+
+  if (Number.isFinite(live) && live > 0 && planRisk > 0) {
+    fillEntry = Number(live.toFixed(decimals));
+    fillSL = planSL;
+    fillRisk = Math.abs(fillEntry - fillSL);
+    const slOk = isBuy ? fillSL < fillEntry : fillSL > fillEntry;
+    const minRisk = Math.max(fillEntry * 0.00012, isIndex(s.pair) || isGold(s.pair) ? 3 : 0);
+    if (slOk && fillRisk >= minRisk) {
+      const favR = isBuy
+        ? (live - planEntry) / planRisk
+        : (planEntry - live) / planRisk;
+      fillNote =
+        Math.abs(fillEntry - planEntry) / planRisk >= 0.05
+          ? `Market fill @ ${fillEntry} (plan ${planEntry}` +
+            (favR >= 0.15 ? ` · already +${favR.toFixed(2)}R — Skip if too late)` : ")")
+          : `Market fill @ ${fillEntry}`;
+    } else {
+      fillEntry = planEntry;
+      fillSL = planSL;
+      fillRisk = planRisk;
+      fillNote = `Plan entry @ ${planEntry} (live fill invalid)`;
+    }
+  }
+
+  const rr1 = fillRisk > 0
+    ? Math.min(8, Math.abs(s.takeProfit - fillEntry) / fillRisk)
+    : Math.min(8, Number(s.riskReward) || 0);
+
   const { data: inserted, error } = await db.from("trades").insert({
     pair: s.pair,
     direction: s.direction,
-    entry: s.entry,
-    stop_loss: s.stopLoss,
+    entry: fillEntry,
+    stop_loss: fillSL,
     take_profit: s.takeProfit,
     take_profit_2: s.takeProfit2,
-    risk_reward: Math.min(Number(s.riskReward) || 0, 8),
+    risk_reward: Number(rr1.toFixed(2)),
     confidence: s.confidence,
     structure: s.structure,
     htf_bias: s.htf_bias,
-    confluences: bookConfluences,
+    confluences: [...(s.confluences ?? []), fillNote],
     status: "open",
     signal_timestamp: s.timestamp,
-    initial_stop_loss: s.stopLoss,
+    initial_stop_loss: fillSL,
   }).select("id").single();
 
   if (error || !inserted) {
@@ -3023,10 +2943,16 @@ async function saveSignalToBook(s: Signal): Promise<void> {
     return;
   }
 
+  // Always push on new open trade — works with phone locked if FCM token + server key set
   await sendTradePush(
-    `LTF limit armed · ${s.pair} ${s.direction}`,
-    `LTF ${s.entry} · SL ${s.stopLoss} · TP1 ${s.takeProfit} · TP2 ${s.takeProfit2} · triggers on touch · ${s.confidence}%`,
+    `🚨 NEW TRADE · ${s.pair} ${s.direction}`,
+    `Fill ${fillEntry} · SL ${fillSL} · TP1 ${s.takeProfit}` +
+      (s.takeProfit2 != null ? ` · TP2 ${s.takeProfit2}` : "") +
+      ` · ${s.confidence}% · Open Jaggy now`,
     inserted.id,
+  );
+  console.log(
+    `Trade booked + push: ${s.pair} ${s.direction} fill=${fillEntry} plan=${planEntry} id=${inserted.id}`,
   );
 }
 
