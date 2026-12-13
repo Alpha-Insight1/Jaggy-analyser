@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, XCircle, Clock, Ban, Loader
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { realizedR as sharedRealizedR } from "@/lib/tradeStats";
+import { formatNigeriaTime } from "@/lib/nigeriaTime";
 
 interface Trade {
   id: string;
@@ -15,7 +16,7 @@ interface Trade {
   risk_reward: number;
   confidence: number;
   structure: string;
-  status: "open" | "win" | "loss";
+  status: "open" | "pending" | "win" | "loss";
   opened_at: string;
   closed_at: string | null;
   close_price: number | null;
@@ -40,12 +41,12 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
       supabase
         .from("trades")
         .select("*")
-        .eq("status", "open")
+        .in("status", ["open", "pending"])
         .order("opened_at", { ascending: false }),
       supabase
         .from("trades")
         .select("*")
-        .neq("status", "open")
+        .in("status", ["win", "loss"])
         .order("closed_at", { ascending: false })
         .limit(1000),
     ]);
@@ -136,7 +137,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
       if (actingId) return;
       if (!confirm(`Skip ${t.pair} ${t.direction}? It will be removed and not count in stats.`)) return;
       setActingId(t.id);
-      const { error } = await supabase.from("trades").delete().eq("id", t.id).eq("status", "open");
+      const { error } = await supabase.from("trades").delete().eq("id", t.id).in("status", ["open", "pending"]);
       setActingId(null);
       if (error) {
         toast.error("Could not skip trade", {
@@ -175,7 +176,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
           if (oldTrade.status === "open" && newTrade.status && newTrade.status !== "open") {
             toast(newTrade.status === "win" ? "Trade closed in profit" : "Trade closed at a loss", {
               description: `${newTrade.pair ?? "Trade"} · closed at ${newTrade.close_price ?? "market"}${
-                newTrade.closed_at ? ` · ${new Date(newTrade.closed_at).toLocaleString()}` : ""
+                newTrade.closed_at ? ` · ${formatNigeriaTime(newTrade.closed_at)}` : ""
               }`,
             });
           }
@@ -229,7 +230,9 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
     }
   }, [trades, priceMap, refreshTrades]);
 
+  const pendingLimits = trades.filter((t) => t.status === "pending");
   const openTrades = trades.filter((t) => t.status === "open");
+  const activeRows = [...pendingLimits, ...openTrades];
   const closed = closedTrades;
   const wins = closed.filter((t) => t.status === "win").length;
   const losses = closed.filter((t) => t.status === "loss").length;
@@ -266,13 +269,18 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {pendingLimits.length > 0 && (
+            <span className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-gold">
+              {pendingLimits.length} limit
+            </span>
+          )}
           {open > 0 ? (
             <span className="rounded-full border border-bull/40 bg-bull/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-bull">
-              {open} active
+              {open} filled
             </span>
           ) : (
             <span className="rounded-full border border-border/60 surface-2 px-2.5 py-0.5 text-[11px] text-muted-foreground">
-              No active trades
+              No filled trades
             </span>
           )}
           <span className="text-xs text-muted-foreground">{closed.length} closed</span>
@@ -342,7 +350,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
       {/* Open positions table */}
       <div
         className={
-          openTrades.length > 0
+          activeRows.length > 0
             ? "overflow-hidden rounded-xl border border-bull/30 surface-1 ring-1 ring-bull/10"
             : "overflow-hidden rounded-xl border border-border/60 surface-1"
         }
@@ -351,7 +359,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             Open positions
           </p>
-          {openTrades.length > 0 && (
+          {activeRows.length > 0 && (
             <p className="text-[11px] text-muted-foreground">
               P/L updates from live scan prices
             </p>
@@ -359,7 +367,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
         </div>
         {loading ? (
           <div className="p-8 text-center text-sm text-muted-foreground">Loading…</div>
-        ) : openTrades.length === 0 ? (
+        ) : activeRows.length === 0 ? (
           <div className="p-8 text-center">
             <p className="text-sm font-medium">No active trades</p>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -370,7 +378,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
           <>
             {/* Mobile: stacked cards */}
             <div className="space-y-3 p-3 md:hidden">
-              {openTrades.map((t) => {
+              {activeRows.map((t) => {
                 const isBuy = t.direction === "BUY";
                 return (
                   <div
@@ -420,12 +428,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
                     </div>
                     <p className="text-[10px] text-muted-foreground">
                       Opened{" "}
-                      {new Date(t.opened_at).toLocaleString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      {formatNigeriaTime(t.opened_at)}
                     </p>
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -487,7 +490,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/40 font-mono tabular-nums">
-                  {openTrades.map((t) => {
+                  {activeRows.map((t) => {
                     const isBuy = t.direction === "BUY";
                     return (
                       <tr key={t.id} className="hover:surface-2 transition-smooth">
@@ -526,12 +529,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
                           <StatusBadge status={t.status} />
                         </td>
                         <td className="px-3 py-2 text-right text-muted-foreground">
-                          {new Date(t.opened_at).toLocaleString(undefined, {
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatNigeriaTime(t.opened_at)}
                         </td>
                         <td className="px-3 py-2 text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-1">
@@ -609,7 +607,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
                 </div>
                 <div className="flex items-center gap-3 font-mono tabular-nums text-muted-foreground">
                   <span>Exit {t.close_price ?? "—"}</span>
-                  <span>{t.closed_at ? new Date(t.closed_at).toLocaleString() : "—"}</span>
+                  <span>{formatNigeriaTime(t.closed_at)}</span>
                 </div>
               </div>
               );
@@ -647,6 +645,13 @@ function realizedR(t: Trade): number {
 
 const PnlCell = ({ trade, currentPrice }: { trade: Trade; currentPrice?: number }) => {
   // For closed trades, show realized R based on the recorded outcome.
+  if (trade.status === "pending") {
+    return (
+      <span className="font-semibold text-gold">
+        {Number(trade.risk_reward).toFixed(1)}R tgt
+      </span>
+    );
+  }
   if (trade.status !== "open") {
     const r = realizedR(trade);
     const tone = r >= 0 ? "text-bull" : "text-bear";
@@ -708,7 +713,13 @@ const Stat = ({
   </div>
 );
 
-const StatusBadge = ({ status }: { status: "open" | "win" | "loss" }) => {
+const StatusBadge = ({ status }: { status: "open" | "pending" | "win" | "loss" }) => {
+  if (status === "pending")
+    return (
+      <span className="rounded-md bg-gold/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gold">
+        LIMIT · {/** RR shown on card */}PENDING
+      </span>
+    );
   if (status === "win")
     return (
       <span className="inline-flex items-center gap-1 rounded-md bg-bull/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-bull">

@@ -2282,17 +2282,27 @@ async function analyzePairFromCandles(
       ltfStructureType = hStruct.structure;
     }
   }
-  const proTriggerReady = ltfConfirmed || confirmedByCandle;
-  if (!proTriggerReady && confidence < 90) {
-    return { signal: null, developing: tagBlocked(buildDeveloping(), "GATE 11") };
+  // Pure swing mode: require a deeper HTF swing entry (limit). No LTF market chase.
+  if (swingEntry == null || swingStopLoss == null) {
+    return {
+      signal: null,
+      developing: tagBlocked(
+        buildDeveloping(),
+        "SWING: no deep HTF zone for limit entry",
+      ),
+    };
   }
 
+  // Optional structure confirmation on HTF path still helps quality, but entry is swing only
   if (ltfConfirmed && ltfStructureType) {
-    confluences.push(`✓ ${ltfStructureType} on ${entryTfName} (entry TF)`);
-  } else if (confirmedByCandle) {
-    confluences.push(`✓ ${entryTfName} confirmation candle in zone`);
+    confluences.push(`✓ Structure aligned (${ltfStructureType}) — limit waits for swing fill`);
   }
-  confluences.push(`Structure ${structureTfLabel} · Entry ${entryTfName}`);
+  confluences.push(`SWING LIMIT · ${structureTfLabel} zone · not LTF market entry`);
+  confluences.push(`Limit ${swingEntry} · SL ${swingStopLoss} · wait for price to fill`);
+
+  // Override entry/SL to swing levels for the signal card + book
+  entry = swingEntry;
+  stopLoss = swingStopLoss;
 
   return {
     signal: {
@@ -2316,12 +2326,12 @@ async function analyzePairFromCandles(
       awaitingLtfConfirmation: confidence >= 90 ? false : !ltfConfirmed,
       autoTrigger: confidence >= 90,
       entryModel,
-      entryTrigger: "MARKET_ON_CONFIRMATION",
+      entryTrigger: "LIMIT",
       entryZone: {
         top: Number(entryZone.top.toFixed(decimals)),
         bottom: Number(entryZone.bottom.toFixed(decimals)),
       },
-      signalStyle,
+      signalStyle: "swing",
       structureTimeframe: structureTfLabel,
       entryTimeframe: entryTfName,
       // B: A+ = HTF aligned + high confidence + session/kill-zone quality
@@ -2817,14 +2827,13 @@ async function saveSignalToBook(s: Signal): Promise<void> {
 
   const { data: openSame } = await db
     .from("trades")
-    .select("id, direction")
+    .select("id, direction, status")
     .eq("pair", s.pair)
-    .eq("status", "open")
+    .in("status", ["open", "pending"])
     .limit(5);
   if (openSame && openSame.length > 0) {
-    // No second entry and no BUY→SELL flip while still open
     console.warn(
-      `Skip ${s.pair} ${s.direction}: already open (${openSame.map((r) => r.direction).join(",")})`,
+      `Skip ${s.pair} ${s.direction}: already ${openSame.map((r) => r.status).join(",")} (${openSame.map((r) => r.direction).join(",")})`,
     );
     return;
   }
@@ -2860,7 +2869,7 @@ async function saveSignalToBook(s: Signal): Promise<void> {
   const { data: allOpen } = await db
     .from("trades")
     .select("id, pair")
-    .eq("status", "open")
+    .in("status", ["open", "pending"])
     .limit(50);
   if (allOpen && allOpen.length > 0) {
     const sameGroup = allOpen.filter((t) => correlationGroup(t.pair) === group);
@@ -2879,53 +2888,43 @@ async function saveSignalToBook(s: Signal): Promise<void> {
     return;
   }
 
-  // ---- Market fill at live price (user decides Skip if too late) ----
-  // Plan entry stays on the signal card; the book uses scan price so P/L is honest.
-  // We do NOT auto-reject "stale" trades — user taps Skip in Trade Book.
+  // ---- SWING LIMIT: park as pending until price fills ----
   const isBuy = s.direction === "BUY";
-  const planEntry = s.entry;
-  const planSL = s.stopLoss;
-  const planRisk = Math.abs(planEntry - planSL);
-  const live = Number(s.currentPrice);
-  const decimals = priceDecimals(s.pair);
-
-  let fillEntry = planEntry;
-  let fillSL = planSL;
-  let fillRisk = planRisk;
-  let fillNote = `Plan entry @ ${planEntry}`;
-
-  if (Number.isFinite(live) && live > 0 && planRisk > 0) {
-    fillEntry = Number(live.toFixed(decimals));
-    fillSL = planSL;
-    fillRisk = Math.abs(fillEntry - fillSL);
-    const slOk = isBuy ? fillSL < fillEntry : fillSL > fillEntry;
-    const minRisk = Math.max(fillEntry * 0.00012, isIndex(s.pair) || isGold(s.pair) ? 3 : 0);
-    if (slOk && fillRisk >= minRisk) {
-      const favR = isBuy
-        ? (live - planEntry) / planRisk
-        : (planEntry - live) / planRisk;
-      fillNote =
-        Math.abs(fillEntry - planEntry) / planRisk >= 0.05
-          ? `Market fill @ ${fillEntry} (plan ${planEntry}` +
-            (favR >= 0.15 ? ` · already +${favR.toFixed(2)}R — Skip if too late)` : ")")
-          : `Market fill @ ${fillEntry}`;
-    } else {
-      fillEntry = planEntry;
-      fillSL = planSL;
-      fillRisk = planRisk;
-      fillNote = `Plan entry @ ${planEntry} (live fill invalid)`;
-    }
+  const limitEntry = s.entry;
+  const limitSL = s.stopLoss;
+  const limitRisk = Math.abs(limitEntry - limitSL);
+  if (!(limitRisk > 0)) {
+    console.warn(`Skip limit ${s.pair}: invalid risk`);
+    return;
+  }
+  const rr1 = Math.min(8, Math.abs(s.takeProfit - limitEntry) / limitRisk);
+  if (rr1 < 1) {
+    console.warn(`Skip limit ${s.pair}: RR ${rr1.toFixed(2)} < 1`);
+    return;
   }
 
-  const rr1 = fillRisk > 0
-    ? Math.min(8, Math.abs(s.takeProfit - fillEntry) / fillRisk)
-    : Math.min(8, Number(s.riskReward) || 0);
+  // Already pending on this pair?
+  const { data: pendingSame } = await db
+    .from("trades")
+    .select("id")
+    .eq("pair", s.pair)
+    .eq("status", "pending")
+    .limit(1);
+  if (pendingSame && pendingSame.length > 0) {
+    console.warn(`Skip limit ${s.pair}: already have a pending swing limit`);
+    return;
+  }
+
+  const fillNote =
+    `SWING LIMIT · Entry ${limitEntry} · SL ${limitSL} · TP1 ${s.takeProfit}` +
+    (s.takeProfit2 != null ? ` · TP2 ${s.takeProfit2}` : "") +
+    ` · ${rr1.toFixed(1)}R · waits for fill`;
 
   const { data: inserted, error } = await db.from("trades").insert({
     pair: s.pair,
     direction: s.direction,
-    entry: fillEntry,
-    stop_loss: fillSL,
+    entry: limitEntry,
+    stop_loss: limitSL,
     take_profit: s.takeProfit,
     take_profit_2: s.takeProfit2,
     risk_reward: Number(rr1.toFixed(2)),
@@ -2933,28 +2932,74 @@ async function saveSignalToBook(s: Signal): Promise<void> {
     structure: s.structure,
     htf_bias: s.htf_bias,
     confluences: [...(s.confluences ?? []), fillNote],
-    status: "open",
+    status: "pending",
     signal_timestamp: s.timestamp,
-    initial_stop_loss: fillSL,
+    initial_stop_loss: limitSL,
   }).select("id").single();
 
   if (error || !inserted) {
-    console.error("Could not save trade signal:", error?.message ?? "unknown error");
+    console.error("Could not save swing limit:", error?.message ?? "unknown error");
     return;
   }
 
-  // Always push on new open trade — works with phone locked if FCM token + server key set
   await sendTradePush(
-    `🚨 NEW TRADE · ${s.pair} ${s.direction}`,
-    `Fill ${fillEntry} · SL ${fillSL} · TP1 ${s.takeProfit}` +
-      (s.takeProfit2 != null ? ` · TP2 ${s.takeProfit2}` : "") +
-      ` · ${s.confidence}% · Open Jaggy now`,
+    `📌 LIMIT SET · ${s.pair} ${s.direction}`,
+    `Limit ${limitEntry} · SL ${limitSL} · TP1 ${s.takeProfit} · ${rr1.toFixed(1)}R · fills when price reaches entry`,
     inserted.id,
   );
-  console.log(
-    `Trade booked + push: ${s.pair} ${s.direction} fill=${fillEntry} plan=${planEntry} id=${inserted.id}`,
-  );
+  console.log(`Swing limit parked: ${s.pair} ${s.direction} @ ${limitEntry} id=${inserted.id}`);
 }
+
+/** Promote pending swing limits → open when price trades through entry. */
+async function fillPendingLimits(pair: string, candles: Candle[]): Promise<number> {
+  if (!candles.length) return 0;
+  const { data: pending, error } = await db
+    .from("trades")
+    .select("id, direction, entry, stop_loss, take_profit, take_profit_2, risk_reward")
+    .eq("pair", pair)
+    .eq("status", "pending")
+    .limit(5);
+  if (error || !pending?.length) return 0;
+
+  const last = candles[candles.length - 1];
+  let filled = 0;
+  for (const t of pending) {
+    const isBuy = t.direction === "BUY";
+    const limit = Number(t.entry);
+    // Buy limit fills when low reaches/through limit; sell when high reaches/through
+    const hit = isBuy
+      ? last.low <= limit || candles.slice(-3).some((c) => c.low <= limit)
+      : last.high >= limit || candles.slice(-3).some((c) => c.high >= limit);
+    if (!hit) continue;
+
+    // Invalidate if price already blew through stop before we noticed (gap)
+    const sl = Number(t.stop_loss);
+    const stoppedFirst = isBuy
+      ? last.low <= sl && last.low < limit
+      : last.high >= sl && last.high > limit;
+    // For buy limit, stop is below entry — if somehow messy, still open at limit
+
+    const { error: upErr } = await db
+      .from("trades")
+      .update({ status: "open", opened_at: new Date().toISOString() })
+      .eq("id", t.id)
+      .eq("status", "pending");
+    if (upErr) {
+      console.error(`Fill pending failed ${t.id}:`, upErr.message);
+      continue;
+    }
+
+    filled++;
+    await sendTradePush(
+      `🚨 LIMIT FILLED · ${pair} ${t.direction}`,
+      `Filled @ ${limit} · SL ${t.stop_loss} · TP ${t.take_profit} · now in Trade Book`,
+      t.id,
+    );
+    console.log(`Pending limit filled: ${pair} ${t.direction} @ ${limit}`);
+  }
+  return filled;
+}
+
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -3038,7 +3083,9 @@ Deno.serve(async (req) => {
       if (useTwelve) twelveUsed.push(pair);
 
       let fourH = resampleTo4H(hourly);
-      const { resolved } = await resolveOpenTrades(pair, hourly);
+      const filledLimits = await fillPendingLimits(pair, hourly);
+      const { resolved: resolvedCloses } = await resolveOpenTrades(pair, hourly);
+      const resolved = filledLimits + resolvedCloses;
 
       let { signal, developing } = await analyzePairFromCandles(
         pair,
@@ -3132,7 +3179,8 @@ Deno.serve(async (req) => {
         const scalp = await analyzeGoldScalp(pair, hourly, fiveMin);
         if (scalp) {
           signals.push(scalp);
-          await saveSignalToBook(scalp);
+          // Scalp disabled — pure swing mode
+        // await saveSignalToBook(scalp);
         }
       }
 

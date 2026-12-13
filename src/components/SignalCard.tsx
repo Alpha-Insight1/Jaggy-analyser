@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Target, Shield, TrendingUp, Activity, Check, X, Che
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
+import { formatNigeriaTime } from "@/lib/nigeriaTime";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -177,7 +178,7 @@ export const SignalCard = ({ signal, index }: { signal: Signal; index: number })
           {signal.entryModel === "Judas" && "Judas sweep + CHoCH"}
           {signal.entryModel === "OB" && "Order block · 50% mean threshold"}
           <span className="text-muted-foreground">
-            · Market on {signal.entryTimeframe ?? "LTF"} confirmation
+            · SWING LIMIT — waits for price
           </span>
         </div>
       )}
@@ -267,7 +268,7 @@ export const SignalCard = ({ signal, index }: { signal: Signal; index: number })
         <div className="rounded-lg border border-border/60 surface-2 p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Path A · LTF entry (faster)
+              Limit entry (swing)
             </span>
             <span className="text-[9px] text-muted-foreground">
               {signal.entryTimeframe ?? "15M/5M"} trigger
@@ -293,7 +294,7 @@ export const SignalCard = ({ signal, index }: { signal: Signal; index: number })
           <div className="rounded-lg border border-gold/50 bg-gold/5 p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-gold">
-                Path B · Swing entry (patient)
+                Swing zone (same as limit)
               </span>
               <span className="rounded-md bg-gold/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-gold">
                 Limit style
@@ -420,6 +421,11 @@ export const SignalCard = ({ signal, index }: { signal: Signal; index: number })
           </span>
         </span>
       </div>
+      <p className="mt-1 text-[10px] text-muted-foreground">
+        Bar time{" "}
+        <span className="font-mono text-foreground/80">{formatNigeriaTime(signal.timestamp)}</span>
+        {" · "}WAT
+      </p>
 
       <div className="mt-4 border-t border-border/50 pt-3">
         <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
