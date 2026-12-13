@@ -48,6 +48,7 @@ export interface Signal {
   signalStyle?: "swing" | "scalp";
   structureTimeframe?: string;
   entryTimeframe?: string;
+  setupGrade?: "A+" | "B";
 }
 
 
@@ -133,29 +134,21 @@ export const SignalCard = ({ signal, index }: { signal: Signal; index: number })
             >
               {signal.structure}
             </Badge>
-            {signal.signalStyle === "scalp" ? (
-              <Badge className="h-5 bg-gold/20 text-gold border-gold/40 text-[10px] font-bold uppercase">
-                Scalp
-              </Badge>
-            ) : (
-              <Badge
-                variant="outline"
-                className="h-5 border-border/60 bg-secondary text-[10px] font-medium uppercase"
-              >
-                Swing
+            <Badge className="h-5 border-gold/40 bg-gold/15 text-[10px] font-bold uppercase text-gold">
+              Swing limit
+            </Badge>
+            {signal.setupGrade === "A+" && (
+              <Badge className="h-5 border-bull/40 bg-bull/15 text-[10px] font-bold uppercase text-bull">
+                A+
               </Badge>
             )}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
             HTF bias: <span className="text-foreground/80">{signal.htf_bias}</span>
-            {signal.structureTimeframe && signal.entryTimeframe && (
-              <>
-                {" · "}
-                <span className="text-foreground/80">
-                  {signal.structureTimeframe} structure → {signal.entryTimeframe} entry
-                </span>
-              </>
-            )}
+            {" · "}
+            <span className="text-foreground/80">
+              {(signal.structureTimeframe ?? "4H") + " structure"} · limit at swing zone
+            </span>
           </p>
         </div>
 
@@ -403,16 +396,42 @@ export const SignalCard = ({ signal, index }: { signal: Signal; index: number })
         takeProfit2={signal.takeProfit2}
       />
 
+      <div className="mt-3 rounded-lg border border-gold/30 bg-gold/5 p-3">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-gold">Limit order ticket</p>
+        <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-xs tabular-nums sm:grid-cols-4">
+          <div>
+            <p className="text-[10px] text-muted-foreground">Limit entry</p>
+            <p className="text-sm font-bold text-foreground">{signal.entry}</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground">Stop loss</p>
+            <p className="text-sm font-bold text-bear">{signal.stopLoss}</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground">Take profit</p>
+            <p className="text-sm font-bold text-bull">{signal.takeProfit}</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground">Reward</p>
+            <p className="text-sm font-bold text-gold">{Number(signal.riskReward).toFixed(1)}R</p>
+          </div>
+        </div>
+        <p className="mt-2 text-[10px] text-muted-foreground">
+          Place {signal.direction === "BUY" ? "BUY LIMIT" : "SELL LIMIT"} at entry. Fills when price reaches the level — then moves to Trade Book.
+        </p>
+      </div>
+
       <CopyMtBlock signal={signal} />
 
       <DemoLogPanel signal={signal} />
 
       <div className="mt-3 flex items-center justify-between text-xs">
         <span className="text-muted-foreground">
-          Max R:R{" "}
-          <span className="font-mono font-semibold text-foreground">
-            1:{signal.riskReward}
+          Target{" "}
+          <span className="font-mono font-semibold text-gold">
+            {Number(signal.riskReward).toFixed(1)}R
           </span>
+          <span className="text-muted-foreground"> win if TP1 hits</span>
         </span>
         <span className="text-muted-foreground">
           Price{" "}
@@ -458,10 +477,7 @@ export const SignalCard = ({ signal, index }: { signal: Signal; index: number })
  */
 const CopyMtBlock = ({ signal }: { signal: Signal }) => {
   const symbol = signal.pair.replace("/", "");
-  const isMarket = signal.entryTrigger === "MARKET_ON_CONFIRMATION";
-  const orderType = isMarket
-    ? (signal.direction === "BUY" ? "BUY (MARKET)" : "SELL (MARKET)")
-    : (signal.direction === "BUY" ? "BUY LIMIT" : "SELL LIMIT");
+  const orderType = signal.direction === "BUY" ? "BUY LIMIT" : "SELL LIMIT";
   const isBuy = signal.direction === "BUY";
 
   const hasSplit = !!signal.splitEntry;
@@ -665,7 +681,7 @@ function DemoLogPanel({ signal }: { signal: Signal }) {
         Demo trade log
       </p>
       <p className="mt-1 text-[10px] text-muted-foreground">
-        Place the same order on your broker demo, then tap below so Jaggy tracks R automatically
+        Place the BUY/SELL LIMIT on your broker at the swing entry, then log it here
         (SL/TP closes on the next scans).
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -677,7 +693,7 @@ function DemoLogPanel({ signal }: { signal: Signal }) {
           className="text-xs"
           onClick={() => void logPath("a")}
         >
-          {busy === "a" ? "Logging…" : done === "a" ? "Path A logged" : "Log Path A (LTF)"}
+          {busy === "a" ? "Logging…" : done === "a" ? "Path A logged" : "Log limit (swing)"}
         </Button>
         <Button
           type="button"
@@ -693,7 +709,7 @@ function DemoLogPanel({ signal }: { signal: Signal }) {
               ? "Path B logged"
               : signal.swingEntry == null
                 ? "No swing path"
-                : "Log Path B (swing)"}
+                : "Log deeper swing"}
         </Button>
       </div>
     </div>

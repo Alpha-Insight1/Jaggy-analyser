@@ -264,7 +264,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
           <div>
             <h2 className="text-sm font-semibold tracking-tight">Trade book</h2>
             <p className="text-xs text-muted-foreground">
-              Active first · Close at market, mark win/loss, or skip bad entries
+              Limits pending → fill when price hits · then manage open risk
             </p>
           </div>
         </div>
@@ -288,7 +288,7 @@ export const TradeBook = ({ priceMap = {} }: TradeBookProps) => {
       </div>
       {open === 0 && !loading && (
         <p className="mb-3 rounded-lg border border-border/50 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-          No active paper trades. When a signal fires it appears here — use <span className="font-medium text-foreground">Close at market</span>, Win, Loss, or Skip.
+          No pending limits or open trades. Swing limits appear when A+ structure sets a zone — use <span className="font-medium text-foreground">Close at market</span>, Win, Loss, or Skip.
         </p>
       )}
       {open > 0 && (

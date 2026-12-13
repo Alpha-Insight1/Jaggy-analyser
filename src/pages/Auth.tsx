@@ -12,9 +12,9 @@ import { toast } from "sonner";
 const ALLOW_SIGNUP = import.meta.env.VITE_ALLOW_SIGNUP !== "false";
 
 const highlights = [
-  { icon: Layers, text: "Swing desk only — Daily zone limits from market structure" },
-  { icon: Target, text: "Fixed targets: TP1 at 2R · TP2 at 4R · LTF is context only" },
-  { icon: ShieldCheck, text: "Clear actions: alert → arm limit → manage · no chase" },
+  { icon: Layers, text: "BOS / CHoCH structure with Order Block and FVG confluence" },
+  { icon: Target, text: "ATR-based risk model with transparent confidence scoring" },
+  { icon: ShieldCheck, text: "Private, sign-in-only access to every signal" },
 ];
 
 const Auth = () => {
@@ -27,8 +27,8 @@ const Auth = () => {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-4">
-        <BrandLogo size={52} withWordmark />
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 surface-0 px-4">
+        <BrandLogo size={48} className="shadow-gold" />
         <p className="text-sm text-muted-foreground">Loading…</p>
       </div>
     );
@@ -62,26 +62,18 @@ const Auth = () => {
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       {/* Brand panel */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border/40 bg-background p-10 lg:flex">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-primary/10 blur-3xl"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-16 bottom-10 h-56 w-56 rounded-full bg-primary/5 blur-3xl"
-        />
-        <div className="relative flex items-center gap-3">
-          <BrandLogo size={40} withWordmark />
+      <aside className="relative hidden flex-col justify-between border-r border-border/60 surface-1 p-10 lg:flex">
+        <div className="flex items-center gap-3">
+          <BrandLogo size={40} className="shadow-gold" />
           <span className="text-lg font-semibold tracking-tight">Jaggy Analyser</span>
         </div>
 
         <div className="max-w-md">
           <h2 className="text-3xl font-semibold leading-tight tracking-tight">
-            Institutional-style swing analysis, scanned continuously.
+            Swing-limit desk: HTF structure, planned entry, defined risk.
           </h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            Forex, indices, Gold and more — multi-timeframe SMC with clear swing and scalp setups.
+            Forex, indices and gold — pure swing limits from higher-timeframe structure.
           </p>
           <ul className="mt-8 space-y-4">
             {highlights.map(({ icon: Icon, text }) => (
@@ -104,7 +96,7 @@ const Auth = () => {
       <main className="flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3">
-            <BrandLogo size={44} withWordmark />
+            <BrandLogo size={44} className="shadow-gold" />
             <div className="leading-tight">
               <p className="text-lg font-semibold tracking-tight">Jaggy Analyser</p>
               <p className="text-[11px] text-muted-foreground">SMC multi-TF desk</p>
